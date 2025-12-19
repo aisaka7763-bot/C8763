@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>8-bit Retro Pong - Mobile Optimized</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* CRT 掃描線效果 */
+        .crt-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), 
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 4px, 3px 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        /* 螢幕邊角失真與微弱閃爍 */
+        body::after {
+            content: " ";
+            display: block;
+            position: fixed;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: radial-gradient(circle, rgba(18, 16, 16, 0) 0%, rgba(18, 16, 16, 0.75) 100%);
+            opacity: 0.15;
+            pointer-events: none;
+            z-index: 101;
+            animation: flicker 0.15s infinite;
+        }
+
+        @keyframes flicker {
+            0% { opacity: 0.15; }
+            50% { opacity: 0.18; }
+            100% { opacity: 0.15; }
+        }
+
+        body { 
+            margin: 0;
+            padding: 0;
+            background: #111;
+            color: white;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            touch-action: none;
+            position: fixed;
+            width: 100%;
+            height: 100%;
+            overscroll-behavior: none;
+        }
+
+        canvas {
+            display: block;
+            background: #000;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            padding: 20px;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        h1 {
+            font-size: clamp(2rem, 8vw, 3.5rem);
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px #fff;
+            letter-spacing: 3px;
+            text-align: center;
+        }
+
+        .color-picker {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin: 20px 0;
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .player-config {
+            text-align: center;
+            border: 2px solid #333;
+            padding: 15px;
+            border-radius: 8px;
+            background: rgba(255,255,255,0.05);
+        }
+
+        .player-config > div:first-child {
+            font-size: clamp(0.9rem, 4vw, 1.2rem);
+            margin-bottom: 10px;
+        }
+
+        .color-options {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .color-box {
+            width: clamp(35px, 10vw, 45px);
+            height: clamp(35px, 10vw, 45px);
+            cursor: pointer;
+            border: 3px solid transparent;
+            transition: all 0.2s;
+            border-radius: 4px;
+        }
+
+        .color-box.active {
+            border-color: white;
+            transform: scale(1.15);
+            box-shadow: 0 0 15px white;
+        }
+
+        #start-btn {
+            margin-top: 30px;
+            padding: 15px 40px;
+            font-size: clamp(1.2rem, 5vw, 1.5rem);
+            background: #fff;
+            color: #000;
+            border: none;
+            cursor: pointer;
+            font-family: inherit;
+            font-weight: bold;
+            transition: 0.2s;
+            border-radius: 8px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        #start-btn:active {
+            transform: scale(0.95);
+            background: #ffeb3b;
+        }
+
+        @media (hover: hover) {
+            #start-btn:hover {
+                transform: scale(1.05);
+                background: #ffeb3b;
+            }
+        }
+
+        #score-ui {
+            position: fixed;
+            width: 100%;
+            text-align: center;
+            top: clamp(15px, 3vh, 30px);
+            font-size: clamp(2rem, 8vw, 3rem);
+            pointer-events: none;
+            z-index: 5;
+            display: none;
+            font-weight: bold;
+            opacity: 0.7;
+            text-shadow: 0 0 10px rgba(255,255,255,0.5);
+        }
+
+        #msg-ui {
+            position: fixed;
+            width: 100%;
+            text-align: center;
+            top: 60%;
+            font-size: clamp(1rem, 4vw, 1.5rem);
+            color: #fff;
+            pointer-events: none;
+            display: none;
+            animation: blink 0.8s infinite;
+            text-shadow: 0 0 10px #fff;
+            padding: 0 20px;
+        }
+
+        @keyframes blink {
+            0% { opacity: 0.2; }
+            50% { opacity: 1; }
+            100% { opacity: 0.2; }
+        }
+
+        /* 手機端控制提示 */
+        .mobile-hint {
+            position: fixed;
+            bottom: 20px;
+            width: 100%;
+            text-align: center;
+            color: rgba(255,255,255,0.5);
+            font-size: clamp(0.7rem, 3vw, 0.9rem);
+            pointer-events: none;
+            z-index: 6;
+            display: none;
+        }
+
+        /* 橫屏提示 */
+        @media (orientation: landscape) and (max-height: 500px) {
+            h1 {
+                font-size: clamp(1.5rem, 6vw, 2.5rem);
+                margin-bottom: 10px;
+            }
+            .color-picker {
+                flex-direction: row;
+                gap: 10px;
+            }
+            #start-btn {
+                margin-top: 15px;
+                padding: 10px 30px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="crt-overlay"></div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="score-ui">0 : 0</div>
+    <div id="msg-ui">READY? TOUCH SCREEN</div>
+    <div class="mobile-hint">觸碰螢幕左右兩側移動球拍</div>
+
+    <div id="overlay">
+        <h1 id="win-msg">PONG ULTIMATE</h1>
+        <div class="color-picker">
+            <div class="player-config">
+                <div>玩家 1 顏色</div>
+                <div class="color-options" id="p1-colors"></div>
+            </div>
+            <div class="player-config">
+                <div>玩家 2 顏色</div>
+                <div class="color-options" id="p2-colors"></div>
+            </div>
+        </div>
+        <button id="start-btn">開始遊戲</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const overlay = document.getElementById("overlay");
+        const scoreUi = document.getElementById("score-ui");
+        const msgUi = document.getElementById("msg-ui");
+        const winMsg = document.getElementById("win-msg");
+        const mobileHint = document.querySelector('.mobile-hint');
+        
+        const colors = ['#ffffff', '#ff4d4d', '#4dff4d', '#4da6ff', '#ffff4d', '#ff4dff', '#00ffff'];
+        let p1Color = colors[3], p2Color = colors[1];
+
+        // 檢測裝置類型
+        const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+        const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+        // --- 音訊系統 ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        let bgmInterval;
+
+        function playSound(freq, type = 'square', duration = 0.1, vol = 0.1) {
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {
+                console.warn('Audio playback failed:', e);
+            }
+        }
+
+        function startBGM() {
+            if (bgmInterval) return;
+            let step = 0;
+            const bass = [110, 0, 110, 146, 110, 0, 110, 164];
+            const lead = [440, 523, 587, 659];
+            bgmInterval = setInterval(() => {
+                if (gameState === 'PLAYING' || gameState === 'WAITING_SERVE') {
+                    if (bass[step % 8] > 0) playSound(bass[step % 8], 'sawtooth', 0.15, 0.05);
+                    if (step % 16 === 0) playSound(lead[Math.floor(Math.random()*4)], 'square', 0.2, 0.03);
+                    step++;
+                }
+            }, 140);
+        }
+
+        function stopBGM() {
+            if (bgmInterval) {
+                clearInterval(bgmInterval);
+                bgmInterval = null;
+            }
+        }
+
+        // --- 特效系統 ---
+        let particles = [];
+        let fireworks = [];
+        let stars = [];
+        let ripples = [];
+        let shakeTime = 0;
+        let trail = [];
+
+        function createParticles(x, y, color) {
+            const count = isMobile ? 6 : 10; // 手機端減少粒子數
+            for(let i=0; i<count; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random()-0.5)*10,
+                    vy: (Math.random()-0.5)*10,
+                    life: 1.0,
+                    color
+                });
+            }
+        }
+
+        function createFirework(x, y) {
+            const particleCount = isMobile ? 12 : 20; // 手機端減少粒子數
+            for(let i=0; i<particleCount; i++) {
+                const angle = (Math.PI * 2 / particleCount) * i + Math.random();
+                const force = Math.random() * 5 + 2;
+                fireworks.push({
+                    x, y,
+                    vx: Math.cos(angle) * force,
+                    vy: Math.sin(angle) * force,
+                    life: 1.0,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    size: Math.random() * 3 + 1
+                });
+            }
+        }
+
+        function createStars() {
+            stars = [];
+            const numStars = isMobile ? 100 : 200; // 手機端減少星星數
+            for(let i=0; i<numStars; i++) {
+                stars.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    size: Math.random() * 1.5 + 0.5,
+                    vx: (Math.random() - 0.5) * 0.1,
+                    vy: (Math.random() - 0.5) * 0.1
+                });
+            }
+        }
+
+        function createRipple(x, y, color) {
+            ripples.push({
+                x, y,
+                radius: 0,
+                maxRadius: Math.min(canvas.width, canvas.height) * 0.3,
+                life: 1.0,
+                color: color
+            });
+        }
+
+        function applyShake(amt) {
+            shakeTime = isMobile ? amt * 0.5 : amt; // 手機端減少震動
+        }
+
+        // --- 遊戲邏輯 ---
+        let ball, p1, p2, gameState = 'MENU';
+        const INITIAL_SPEED = isMobile ? 6 : 5; // 手機端稍微加快球速
+        const WIN_SCORE = 11;
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        function init() {
+            resizeCanvas();
+            const paddleW = isMobile ? 12 : 15;
+            const paddleH = canvas.height * (isMobile ? 0.18 : 0.21);
+            const paddleOffset = isMobile ? 20 : 30;
+            
+            ball = { x: canvas.width/2, y: canvas.height/2, dx: 0, dy: 0, r: isMobile ? 8 : 10 };
+            p1 = { x: paddleOffset, y: canvas.height/2 - paddleH/2, w: paddleW, h: paddleH, score: 0 };
+            p2 = { x: canvas.width - paddleOffset - paddleW, y: canvas.height/2 - paddleH/2, w: paddleW, h: paddleH, score: 0 };
+            trail = [];
+            fireworks = [];
+            ripples = [];
+            particles = [];
+            createStars();
+        }
+
+        function serveBall(side) {
+            gameState = 'PLAYING';
+            msgUi.style.display = 'none';
+            if (isMobile || isTouch) {
+                mobileHint.style.display = 'block';
+                setTimeout(() => {
+                    mobileHint.style.display = 'none';
+                }, 3000);
+            }
+            const angle = (Math.random() - 0.5) * (Math.PI / 4);
+            ball.dx = (side === 'left' ? -1 : 1) * INITIAL_SPEED * Math.cos(angle);
+            ball.dy = INITIAL_SPEED * Math.sin(angle);
+            playSound(600, 'sine', 0.2, 0.2);
+        }
+
+        function resetToMenu(winner) {
+            gameState = 'MENU';
+            winMsg.innerText = `玩家 ${winner} 獲勝！`;
+            winMsg.style.color = winner === 1 ? p1Color : p2Color;
+            overlay.style.display = 'flex';
+            scoreUi.style.display = 'none';
+            mobileHint.style.display = 'none';
+            stopBGM();
+        }
+
+        // --- 事件監聽 ---
+        document.getElementById('start-btn').addEventListener('click', () => {
+            audioCtx.resume();
+            startBGM();
+            init();
+            overlay.style.display = 'none';
+            scoreUi.style.display = 'block';
+            scoreUi.innerText = "0 : 0";
+            gameState = 'WAITING_SERVE';
+            msgUi.style.display = 'block';
+            msgUi.innerText = isTouch ? "觸碰螢幕開始" : "按空白鍵或觸碰螢幕";
+            winMsg.innerText = "PONG ULTIMATE";
+            winMsg.style.color = "white";
+        });
+
+        // 鍵盤控制（桌面端）
+        let keys = {};
+        window.addEventListener("keydown", e => {
+            if (e.code === 'Space' && gameState === 'WAITING_SERVE') {
+                e.preventDefault();
+                serveBall(ball.x < canvas.width/2 ? 'right' : 'left');
+            }
+            keys[e.key] = true;
+        });
+        window.addEventListener("keyup", e => keys[e.key] = false);
+
+        // 觸控控制（手機端）- 優化版
+        let activeTouches = new Map();
+
+        canvas.addEventListener("touchstart", (e) => {
+            e.preventDefault();
+            
+            if (gameState === 'WAITING_SERVE') {
+                serveBall(ball.x < canvas.width/2 ? 'right' : 'left');
+                return;
+            }
+
+            Array.from(e.touches).forEach(touch => {
+                activeTouches.set(touch.identifier, {
+                    x: touch.clientX,
+                    y: touch.clientY,
+                    player: touch.clientX < canvas.width/2 ? 'p1' : 'p2'
+                });
+            });
+        }, { passive: false });
+
+        canvas.addEventListener("touchmove", (e) => {
+            e.preventDefault();
+            
+            Array.from(e.touches).forEach(touch => {
+                const touchData = activeTouches.get(touch.identifier);
+                if (touchData) {
+                    touchData.x = touch.clientX;
+                    touchData.y = touch.clientY;
+                }
+            });
+        }, { passive: false });
+
+        canvas.addEventListener("touchend", (e) => {
+            e.preventDefault();
+            Array.from(e.changedTouches).forEach(touch => {
+                activeTouches.delete(touch.identifier);
+            });
+        }, { passive: false });
+
+        canvas.addEventListener("touchcancel", (e) => {
+            e.preventDefault();
+            Array.from(e.changedTouches).forEach(touch => {
+                activeTouches.delete(touch.identifier);
+            });
+        }, { passive: false });
+
+        function update() {
+            if (gameState === 'MENU') return;
+
+            const paddleSpeed = isMobile ? 15 : 12; // 手機端加快球拍速度
+
+            // 鍵盤控制
+            if (keys['w'] || keys['W']) p1.y -= paddleSpeed;
+            if (keys['s'] || keys['S']) p1.y += paddleSpeed;
+            if (keys['ArrowUp']) p2.y -= paddleSpeed;
+            if (keys['ArrowDown']) p2.y += paddleSpeed;
+
+            // 觸控控制 - 直接追蹤觸摸位置
+            activeTouches.forEach(touch => {
+                const targetY = touch.y - (touch.player === 'p1' ? p1.h : p2.h) / 2;
+                const paddle = touch.player === 'p1' ? p1 : p2;
+                
+                // 平滑移動
+                const diff = targetY - paddle.y;
+                paddle.y += diff * 0.3; // 30% 的插值使移動更平滑
+            });
+
+            // 限制球拍範圍
+            [p1, p2].forEach(p => {
+                p.y = Math.max(0, Math.min(canvas.height - p.h, p.y));
+            });
+
+            if (gameState === 'PLAYING') {
+                const maxTrail = isMobile ? 8 : 12;
+                trail.push({x: ball.x, y: ball.y});
+                if (trail.length > maxTrail) trail.shift();
+                
+                ball.x += ball.dx;
+                ball.y += ball.dy;
+
+                // 牆壁碰撞
+                if (ball.y + ball.r > canvas.height || ball.y - ball.r < 0) {
+                    ball.dy *= -1;
+                    ball.y = (ball.y - ball.r < 0) ? ball.r : canvas.height - ball.r;
+                    createFirework(ball.x, ball.y);
+                    createRipple(ball.x, ball.y, '#ffffff');
+                    playSound(150, 'square', 0.1, 0.1);
+                    applyShake(5);
+                }
+
+                // 球拍碰撞
+                [p1, p2].forEach(p => {
+                    if (ball.x + ball.r > p.x && ball.x - ball.r < p.x + p.w &&
+                        ball.y + ball.r > p.y && ball.y - ball.r < p.y + p.h) {
+
+                        let collidePoint = (ball.y - (p.y + p.h / 2)) / (p.h / 2);
+                        collidePoint = Math.max(-1, Math.min(1, collidePoint));
+                        let angleRad = (Math.PI / 4) * collidePoint;
+                        let direction = (p === p1) ? 1 : -1;
+                        let currentSpeed = Math.sqrt(ball.dx * ball.dx + ball.dy * ball.dy) * 1.05;
+                        
+                        ball.dx = direction * currentSpeed * Math.cos(angleRad);
+                        ball.dy = currentSpeed * Math.sin(angleRad);
+                        ball.x = (p === p1) ? p1.x + p1.w + ball.r : p2.x - ball.r;
+
+                        createFirework(ball.x, ball.y);
+                        createRipple(ball.x, ball.y, p === p1 ? p1Color : p2Color);
+                        createParticles(ball.x, ball.y, p === p1 ? p1Color : p2Color);
+                        playSound(440, 'triangle', 0.2, 0.2);
+                        applyShake(Math.min(15, currentSpeed));
+                    }
+                });
+
+                // 得分判定
+                if (ball.x < 0 || ball.x > canvas.width) {
+                    if (ball.x > canvas.width) p1.score++;
+                    else p2.score++;
+                    applyShake(25);
+                    playSound(80, 'sawtooth', 0.6, 0.4);
+                    scoreUi.innerText = `${p1.score} : ${p2.score}`;
+
+                    if (p1.score >= WIN_SCORE) resetToMenu(1);
+                    else if (p2.score >= WIN_SCORE) resetToMenu(2);
+                    else {
+                        gameState = 'WAITING_SERVE';
+                        msgUi.style.display = 'block';
+                        msgUi.innerText = isTouch ? "觸碰螢幕繼續" : "按空白鍵或觸碰螢幕";
+                        ball.x = canvas.width / 2;
+                        ball.y = canvas.height / 2;
+                        ball.dx = 0;
+                        ball.dy = 0;
+                        trail = [];
+                        mobileHint.style.display = 'none';
+                    }
+                }
+            }
+
+            // 更新粒子
+            particles = particles.filter(p => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.02;
+                return p.life > 0;
+            });
+
+            fireworks = fireworks.filter(f => {
+                f.x += f.vx;
+                f.y += f.vy;
+                f.vy += 0.1;
+                f.life -= 0.015;
+                return f.life > 0;
+            });
+
+            stars.forEach(s => {
+                s.x += s.vx;
+                s.y += s.vy;
+                if (s.x < 0) s.x = canvas.width;
+                if (s.x > canvas.width) s.x = 0;
+                if (s.y < 0) s.y = canvas.height;
+                if (s.y > canvas.height) s.y = 0;
+            });
+
+            ripples = ripples.filter(r => {
+                r.radius += 3;
+                r.life -= 0.015;
+                return r.life > 0 && r.radius <= r.maxRadius;
+            });
+
+            if (shakeTime > 0) shakeTime--;
+        }
+
+        function draw() {
+            ctx.save();
+            if (shakeTime > 0) {
+                ctx.translate((Math.random()-0.5)*shakeTime, (Math.random()-0.5)*shakeTime);
+            }
+
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 繪製星空
+            stars.forEach(s => {
+                ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.size, 0, Math.PI*2);
+                ctx.fill();
+            });
+
+            // 繪製波紋
+            ripples.forEach(r => {
+                ctx.globalAlpha = r.life * 0.7;
+                ctx.strokeStyle = r.color;
+                ctx.lineWidth = 2;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = r.color;
+                ctx.beginPath();
+                ctx.arc(r.x, r.y, r.radius, 0, Math.PI*2);
+                ctx.stroke();
+            });
+            ctx.shadowBlur = 0;
+            ctx.globalAlpha = 1.0;
+
+            // 繪製煙火
+            fireworks.forEach(f => {
+                ctx.globalAlpha = f.life;
+                ctx.fillStyle = f.color;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = f.color;
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, f.size, 0, Math.PI*2);
+                ctx.fill();
+            });
+            ctx.shadowBlur = 0;
+            ctx.globalAlpha = 1.0;
+
+            // 繪製中心線
+            ctx.strokeStyle = "#222";
+            ctx.lineWidth = 1;
+            ctx.setLineDash([10, 10]);
+            ctx.beginPath();
+            ctx.moveTo(canvas.width/2, 0);
+            ctx.lineTo(canvas.width/2, canvas.height);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 繪製拖尾
+            trail.forEach((t, i) => {
+                ctx.fillStyle = `rgba(255, 255, 255, ${i / trail.length * 0.3})`;
+                ctx.beginPath();
+                ctx.arc(t.x, t.y, ball.r * (i/trail.length), 0, Math.PI*2);
+                ctx.fill();
+            });
+
+            // 繪製球
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = "#fff";
+            ctx.fillStyle = "#fff";
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // 繪製球拍
+            ctx.shadowBlur = 20;
+            ctx.fillStyle = p1Color;
+            ctx.shadowColor = p1Color;
+            ctx.fillRect(p1.x, p1.y, p1.w, p1.h);
+            ctx.fillStyle = p2Color;
+            ctx.shadowColor = p2Color;
+            ctx.fillRect(p2.x, p2.y, p2.w, p2.h);
+            ctx.shadowBlur = 0;
+
+            // 繪製碰撞粒子
+            particles.forEach(p => {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life;
+                ctx.fillRect(p.x, p.y, 4, 4);
+            });
+            ctx.globalAlpha = 1.0;
+            ctx.restore();
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        function createColorPickers() {
+            const p1Container = document.getElementById('p1-colors');
+            const p2Container = document.getElementById('p2-colors');
+            colors.forEach((color) => {
+                const btn1 = document.createElement('div');
+                btn1.className = `color-box ${color===p1Color?'active':''}`;
+                btn1.style.backgroundColor = color;
+                btn1.onclick = () => {
+                    document.querySelectorAll('#p1-colors .color-box').forEach(b => b.classList.remove('active'));
+                    btn1.classList.add('active');
+                    p1Color = color;
+                };
+                p1Container.appendChild(btn1);
+
+                const btn2 = document.createElement('div');
+                btn2.className = `color-box ${color===p2Color?'active':''}`;
+                btn2.style.backgroundColor = color;
+                btn2.onclick = () => {
+                    document.querySelectorAll('#p2-colors .color-box').forEach(b => b.classList.remove('active'));
+                    btn2.classList.add('active');
+                    p2Color = color;
+                };
+                p2Container.appendChild(btn2);
+            });
+        }
+
+        // 視窗大小改變時重新初始化
+        let resizeTimeout;
+        window.addEventListener("resize", () => {
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                if (gameState !== 'MENU') {
+                    init();
+                } else {
+                    resizeCanvas();
+                }
+            }, 100);
+        });
+
+        // 防止頁面滾動和縮放
+        document.addEventListener('touchmove', (e) => {
+            if (e.target === canvas) {
+                e.preventDefault();
+            }
+        }, { passive: false });
+
+        document.addEventListener('gesturestart', (e) => {
+            e.preventDefault();
+        });
+
+        createColorPickers();
+        init();
+        loop();
+    </script>
+</body>
+</html>
